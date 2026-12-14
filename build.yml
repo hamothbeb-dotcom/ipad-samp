@@ -1,0 +1,54 @@
+name: build-ipad-asi
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+    inputs:
+      cef_version:
+        description: "Opsional: awalan versi CEF (mis. 109.1.18). Kosong = stable terbaru yang punya build 32-bit"
+        required: false
+        default: ""
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download CEF 32-bit
+        shell: bash
+        env:
+          CEF_VER: ${{ github.event.inputs.cef_version }}
+        run: |
+          NAME=$(python scripts/pick_cef.py "$CEF_VER")
+          echo "Pakai: $NAME"
+          ENC=$(python -c "import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1]))" "$NAME")
+          curl -L --fail -o cef.tar.bz2 "https://cef-builds.spotifycdn.com/$ENC"
+          tar -xjf cef.tar.bz2
+          mkdir -p third_party
+          mv cef_binary_*_windows32_minimal third_party/cef
+          ls third_party/cef
+
+      - name: Configure
+        run: cmake -S . -B build -A Win32
+
+      - name: Build
+        run: cmake --build build --config Release
+
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p dist/ipadcef dist/moonloader
+          cp build/Release/ipadcef.asi dist/
+          cp build/Release/ipadcef_helper.exe dist/ipadcef/
+          cp -r third_party/cef/Release/* dist/ipadcef/
+          cp -r third_party/cef/Resources/* dist/ipadcef/
+          rm -f dist/ipadcef/*.lib
+          cp web/home.html dist/ipadcef/
+          cp lua/ipad_browser.lua dist/moonloader/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ipad-browser
+          path: dist
